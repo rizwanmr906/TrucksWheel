@@ -19,6 +19,9 @@ import FeaturedList from './components/FeaturedList';
 import VehicleDetails from './components/VehicleDetails';
 import AdminLogin from './admin/adminLogin';
 import Dashboard from './admin/dashboard';
+import TermsAndConditions from './components/TermsAndConditions';
+import PrivacyAndPolicies from './components/PrivacyAndPolicies';
+import Disclaimer from './components/Disclaimer';
 
 
 export default function App() {
@@ -68,6 +71,9 @@ export default function App() {
                 <Dashboard />
               </AdminProtectedRoute>
             } />
+            <Route path="/terms-and-conditions" element={<TermsAndConditions />} />
+            <Route path="/privacy-policy" element={<PrivacyAndPolicies />} />
+            <Route path="/disclaimer" element={<Disclaimer />} />
           </Routes>
           <Footer />
         </div>
