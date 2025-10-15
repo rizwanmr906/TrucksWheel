@@ -2,7 +2,9 @@ import React, { useEffect, useState, useContext } from 'react';
 import styled from 'styled-components';
 import { Link, useNavigate } from 'react-router-dom';
 import ProfileModal from './ProfileModal';
+import AuthModal from './AuthModal';
 import { useForm } from '../context/FormContext';
+import { useAuth } from '../context/AuthContext';
 
 /**
  * Responsive, accessible navigation bar for TruckWheel
@@ -350,22 +352,24 @@ const MobileLink = styled(Link)`
 
 export default function Navbar() {
   const { isFormOpen } = useForm();
+  const { isAuthenticated, user, logout } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
-  const [user, setUser] = useState(null); // User state will be managed by parent component or context in a real app
+  const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
   
   // Close dropdowns when clicking outside
   useEffect(() => {
     const handleClickOutside = (event) => {
-      if (profileOpen && !event.target.closest('[data-profile-dropdown]')) {
-        setProfileOpen(false);
+      if (profileDropdownOpen && !event.target.closest('[data-profile-dropdown]')) {
+        setProfileDropdownOpen(false);
       }
     };
     
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [profileOpen]);
+  }, [profileDropdownOpen]);
   
   // Style for dropdown links
   const dropdownLinkStyle = {
@@ -424,7 +428,7 @@ export default function Navbar() {
   };
 
   // Avatar source based on user state
-  const avatarSrc = user?.photoUrl || 'https://placehold.co/72x72/png?text=PW';
+  const avatarSrc = user?.profile_picture || 'https://placehold.co/72x72/png?text=TW';
 
   return (
     <>
@@ -462,9 +466,9 @@ export default function Navbar() {
                 aria-label="Search site"
               />
             </SearchForm>
-            <div style={{ position: 'relative' }}>
+            <div style={{ position: 'relative' }} data-profile-dropdown>
               <button 
-                onClick={() => setProfileOpen(!profileOpen)}
+                onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}
                 style={{
                   background: 'none',
                   border: 'none',
@@ -473,109 +477,268 @@ export default function Navbar() {
                   position: 'relative'
                 }}
                 aria-label="View profile"
-                aria-expanded={profileOpen}
+                aria-expanded={profileDropdownOpen}
               >
                 <ProfileImg
                   src={avatarSrc}
                   alt="Profile"
-                  onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = 'https://placehold.co/72x72/png?text=PW'; }}
+                  onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = 'https://placehold.co/72x72/png?text=TW'; }}
                 />
               </button>
-              {profileOpen && (
+              {profileDropdownOpen && (
                 <div style={{
                   position: 'absolute',
                   right: 0,
                   top: '100%',
-                  marginTop: '8px',
-                  background: 'white',
-                  borderRadius: '8px',
-                  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)',
-                  minWidth: '200px',
+                  marginTop: '12px',
+                  background: 'linear-gradient(to bottom, #ffffff, #fafafa)',
+                  borderRadius: '12px',
+                  boxShadow: '0 10px 40px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.08)',
+                  minWidth: '280px',
                   zIndex: 1000,
-                  overflow: 'hidden',
+                  overflow: 'visible',
                   border: '1px solid #e5e7eb'
                 }}>
-                  {user ? (
+                  {isAuthenticated ? (
                     <>
-                      <div style={{ padding: '16px', borderBottom: '1px solid #e5e7eb' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
-                          <img 
-                            src={avatarSrc} 
-                            alt={user.name || 'User'} 
-                            style={{
-                              width: '48px',
-                              height: '48px',
-                              borderRadius: '50%',
-                              objectFit: 'cover'
-                            }}
-                          />
-                          <div>
-                            <div style={{ fontWeight: '600', color: '#111827' }}>{user.name || 'User'}</div>
-                            <div style={{ fontSize: '14px', color: '#6b7280' }}>{user.email || ''}</div>
+                      <div style={{ 
+                        padding: '20px', 
+                        borderBottom: '1px solid #e5e7eb',
+                        background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                        borderRadius: '12px 12px 0 0'
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                          <div style={{ position: 'relative' }}>
+                            <img 
+                              src={avatarSrc} 
+                              alt={user.name || 'User'} 
+                              style={{
+                                width: '56px',
+                                height: '56px',
+                                borderRadius: '50%',
+                                objectFit: 'cover',
+                                border: '3px solid white',
+                                boxShadow: '0 2px 8px rgba(0, 0, 0, 0.15)'
+                              }}
+                            />
+                            <div style={{
+                              position: 'absolute',
+                              bottom: '2px',
+                              right: '2px',
+                              width: '14px',
+                              height: '14px',
+                              background: '#10b981',
+                              border: '2px solid white',
+                              borderRadius: '50%'
+                            }} />
+                          </div>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ 
+                              fontWeight: '700', 
+                              color: 'white',
+                              fontSize: '16px',
+                              marginBottom: '2px',
+                              textShadow: '0 1px 2px rgba(0, 0, 0, 0.1)',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap'
+                            }}>
+                              {user.name || 'User'}
+                            </div>
+                            <div style={{ 
+                              fontSize: '13px', 
+                              color: 'rgba(255, 255, 255, 0.9)',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap'
+                            }}>
+                              {user.email || ''}
+                            </div>
                           </div>
                         </div>
                       </div>
-                      <div style={{ padding: '8px 0' }}>
-                        <a href="/profile" style={dropdownLinkStyle}>
-                          My Profile
-                        </a>
-                        <a href="/settings" style={dropdownLinkStyle}>
-                          Settings
-                        </a>
+                      <div style={{ padding: '6px' }}>
                         <button 
                           onClick={() => {
-                            setProfileOpen(false);
+                            setProfileDropdownOpen(false);
+                            setProfileModalOpen(true);
                           }}
                           style={{
-                            ...dropdownLinkStyle,
-                            borderTop: '1px solid #e5e7eb',
-                            color: '#ef4444',
-                            marginTop: '4px',
-                            paddingTop: '8px'
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '12px',
+                            padding: '12px 14px',
+                            color: '#1f2937',
+                            fontSize: '14px',
+                            fontWeight: '500',
+                            textAlign: 'left',
+                            width: '100%',
+                            backgroundColor: 'transparent',
+                            border: 'none',
+                            borderRadius: '8px',
+                            cursor: 'pointer',
+                            transition: 'all 0.15s ease'
+                          }}
+                          onMouseEnter={(e) => {
+                            e.target.style.backgroundColor = '#f3f4f6';
+                            e.target.style.transform = 'translateX(2px)';
+                          }}
+                          onMouseLeave={(e) => {
+                            e.target.style.backgroundColor = 'transparent';
+                            e.target.style.transform = 'translateX(0)';
                           }}
                         >
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                            <circle cx="12" cy="7" r="4" />
+                          </svg>
+                          My Profile
+                        </button>
+                        <button 
+                          onClick={() => {
+                            setProfileDropdownOpen(false);
+                            navigate('/settings');
+                          }}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '12px',
+                            padding: '12px 14px',
+                            color: '#1f2937',
+                            fontSize: '14px',
+                            fontWeight: '500',
+                            textAlign: 'left',
+                            width: '100%',
+                            backgroundColor: 'transparent',
+                            border: 'none',
+                            borderRadius: '8px',
+                            cursor: 'pointer',
+                            transition: 'all 0.15s ease'
+                          }}
+                          onMouseEnter={(e) => {
+                            e.target.style.backgroundColor = '#f3f4f6';
+                            e.target.style.transform = 'translateX(2px)';
+                          }}
+                          onMouseLeave={(e) => {
+                            e.target.style.backgroundColor = 'transparent';
+                            e.target.style.transform = 'translateX(0)';
+                          }}
+                        >
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                            <circle cx="12" cy="12" r="3" />
+                            <path d="M12 1v6m0 6v6m-9-9h6m6 0h6" />
+                          </svg>
+                          Settings
+                        </button>
+                        <div style={{ 
+                          height: '1px', 
+                          background: '#e5e7eb', 
+                          margin: '6px 8px' 
+                        }} />
+                        <button 
+                          type="button"
+                          onClick={() => {
+                            setProfileDropdownOpen(false);
+                            logout();
+                            navigate('/');
+                          }}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '12px',
+                            padding: '12px 14px',
+                            color: '#ef4444',
+                            fontSize: '14px',
+                            fontWeight: '600',
+                            textAlign: 'left',
+                            width: '100%',
+                            backgroundColor: 'transparent',
+                            border: 'none',
+                            borderRadius: '8px',
+                            cursor: 'pointer',
+                            transition: 'all 0.15s ease'
+                          }}
+                          onMouseEnter={(e) => {
+                            e.target.style.backgroundColor = '#fee2e2';
+                            e.target.style.transform = 'translateX(2px)';
+                          }}
+                          onMouseLeave={(e) => {
+                            e.target.style.backgroundColor = 'transparent';
+                            e.target.style.transform = 'translateX(0)';
+                          }}
+                        >
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                            <polyline points="16 17 21 12 16 7" />
+                            <line x1="21" y1="12" x2="9" y2="12" />
+                          </svg>
                           Sign Out
                         </button>
                       </div>
                     </>
                   ) : (
-                    <div style={{ padding: '16px' }}>
-                      <p style={{ marginBottom: '12px', color: '#4b5563' }}>You are not signed in</p>
-                      <a 
-                        href="/auth" 
+                    <div style={{ padding: '20px', textAlign: 'center' }}>
+                      <div style={{ 
+                        width: '64px', 
+                        height: '64px', 
+                        margin: '0 auto 16px',
+                        background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                        borderRadius: '50%',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center'
+                      }}>
+                        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
+                          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                          <circle cx="12" cy="7" r="4" />
+                        </svg>
+                      </div>
+                      <p style={{ 
+                        marginBottom: '16px', 
+                        color: '#6b7280',
+                        fontSize: '14px',
+                        fontWeight: '500'
+                      }}>
+                        Sign in to access your account
+                      </p>
+                      <button 
+                        onClick={() => {
+                          setProfileDropdownOpen(false);
+                          setShowAuthModal(true);
+                        }}
                         style={{
                           display: 'block',
                           textAlign: 'center',
-                          padding: '8px 12px',
-                          backgroundColor: '#3b82f6',
+                          padding: '10px 20px',
+                          background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
                           color: 'white',
-                          borderRadius: '6px',
-                          fontWeight: '500',
-                          textDecoration: 'none'
+                          borderRadius: '8px',
+                          fontWeight: '600',
+                          fontSize: '14px',
+                          textDecoration: 'none',
+                          border: 'none',
+                          cursor: 'pointer',
+                          width: '100%',
+                          transition: 'transform 0.15s ease, box-shadow 0.15s ease'
+                        }}
+                        onMouseEnter={(e) => {
+                          e.target.style.transform = 'translateY(-1px)';
+                          e.target.style.boxShadow = '0 4px 12px rgba(102, 126, 234, 0.4)';
+                        }}
+                        onMouseLeave={(e) => {
+                          e.target.style.transform = 'translateY(0)';
+                          e.target.style.boxShadow = 'none';
                         }}
                       >
                         Sign In
-                      </a>
+                      </button>
                     </div>
                   )}
                 </div>
               )}
             </div>
             
-            {/* Click outside handler */}
-            {profileOpen && (
-              <div 
-                style={{
-                  position: 'fixed',
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  zIndex: 999
-                }}
-                onClick={() => setProfileOpen(false)}
-              />
-            )}
+
             <AddListingContainer>
               <AddListingButton 
                 to="/auth" 
@@ -594,22 +757,24 @@ export default function Navbar() {
               </AddListingButton>
               <DropdownMenu $isOpen={isDropdownOpen}>
                 <DropdownItem 
-                  to={user ? "/add-listing" : "/auth?redirect=/add-listing"}
-                  onClick={() => {
+                  to={isAuthenticated ? "/add-listing" : "#"}
+                  onClick={(e) => {
                     setIsDropdownOpen(false);
-                    if (!user) {
-                      navigate('/auth');
+                    if (!isAuthenticated) {
+                      e.preventDefault();
+                      setShowAuthModal(true);
                     }
                   }}
                 >
                   List Light Vehicles
                 </DropdownItem>
                 <DropdownItem 
-                  to={user ? "/heavy-vehicles" : "/auth?redirect=/heavy-vehicles"}
-                  onClick={() => {
+                  to={isAuthenticated ? "/heavy-vehicles" : "#"}
+                  onClick={(e) => {
                     setIsDropdownOpen(false);
-                    if (!user) {
-                      navigate('/auth');
+                    if (!isAuthenticated) {
+                      e.preventDefault();
+                      setShowAuthModal(true);
                     }
                   }}
                 >
@@ -661,11 +826,14 @@ export default function Navbar() {
             <li><MobileLink to="/news" onClick={() => setIsOpen(false)}>News</MobileLink></li>
             <li>
               <MobileLink 
-                to={user ? "/profile" : "/auth?redirect=/profile"}
-                onClick={() => {
+                to="#"
+                onClick={(e) => {
+                  e.preventDefault();
                   setIsOpen(false);
-                  if (!user) {
-                    navigate('/auth');
+                  if (isAuthenticated) {
+                    setProfileModalOpen(true);
+                  } else {
+                    setShowAuthModal(true);
                   }
                 }}
               >
@@ -674,11 +842,12 @@ export default function Navbar() {
             </li>
             <li>
               <MobileLink 
-                to={user ? "/add-listing" : "/auth?redirect=/add-listing"}
-                onClick={() => {
+                to={isAuthenticated ? "/add-listing" : "#"}
+                onClick={(e) => {
                   setIsOpen(false);
-                  if (!user) {
-                    navigate('/auth');
+                  if (!isAuthenticated) {
+                    e.preventDefault();
+                    setShowAuthModal(true);
                   }
                 }}
               >
@@ -688,11 +857,12 @@ export default function Navbar() {
             </li>
             <li>
               <MobileLink 
-                to={user ? "/heavy-vehicles" : "/auth?redirect=/heavy-vehicles"}
-                onClick={() => {
+                to={isAuthenticated ? "/heavy-vehicles" : "#"}
+                onClick={(e) => {
                   setIsOpen(false);
-                  if (!user) {
-                    navigate('/auth');
+                  if (!isAuthenticated) {
+                    e.preventDefault();
+                    setShowAuthModal(true);
                   }
                 }}
               >
@@ -704,16 +874,23 @@ export default function Navbar() {
         </MobileMenuInner>
       </MobileMenu>
       <ProfileModal
-        open={profileOpen}
-        onClose={() => setProfileOpen(false)}
+        open={profileModalOpen}
+        onClose={() => setProfileModalOpen(false)}
         user={user}
         onEdit={() => {
-          setProfileOpen(false);
+          setProfileModalOpen(false);
           navigate('/auth');
         }}
         onSignout={() => {
-          setProfileOpen(false);
+          setProfileModalOpen(false);
+          logout();
+          navigate('/');
         }}
+      />
+      <AuthModal 
+        open={showAuthModal} 
+        onClose={() => setShowAuthModal(false)}
+        registrationType="buyer"
       />
     </>
   );

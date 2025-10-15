@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import SuccessMessage from './SuccessMessage';
 import { Step1, Step2, Step3 } from './FormSteps';
+import AuthModal from './AuthModal';
+import { useAuth } from '../context/AuthContext';
 import './HeavyVehicleListing.css';
 
 const cities = [
@@ -25,6 +27,8 @@ const years = Array.from({length: 30}, (_, i) => currentYear - i);
 
 const HeavyVehicleListing = () => {
   const navigate = useNavigate();
+  const { isAuthenticated, user, isLoading: authLoading } = useAuth();
+  const [showAuthModal, setShowAuthModal] = useState(false);
   const [formData, setFormData] = useState({
     //Basic Information
     title: '',
@@ -41,6 +45,13 @@ const HeavyVehicleListing = () => {
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [formStep, setFormStep] = useState(1);
   const [progress, setProgress] = useState(33);
+
+  // Check authentication status
+  useEffect(() => {
+    if (!authLoading && !isAuthenticated) {
+      setShowAuthModal(true);
+    }
+  }, [isAuthenticated, authLoading]);
 
   const handleChange = (e) => {
     const { name, value, type, files } = e.target;
@@ -123,6 +134,8 @@ const HeavyVehicleListing = () => {
     setIsSubmitting(true);
 
       try {
+      console.log('🚛 Starting heavy vehicle submission with data:', formData);
+      
       const listingData = {
         title: formData.title,
         year: formData.year,
@@ -130,8 +143,11 @@ const HeavyVehicleListing = () => {
         kilometers: formData.kilometers,
         description: formData.description,
         price: formData.price,
-        seller: 'Anonymous Seller' // TODO: Get from user context
+        seller: user?.name || 'Anonymous Seller',
+        seller_id: user?.id || 1
       };
+      
+      console.log('📋 Processed listing data:', listingData);
 
       // Prepare form data for photos upload
       const formPayload = new FormData();
@@ -142,13 +158,31 @@ const HeavyVehicleListing = () => {
       formPayload.append('description', listingData.description);
       formPayload.append('price', listingData.price);
       formPayload.append('seller', listingData.seller);
+      formPayload.append('seller_id', listingData.seller_id);
+      
+      // Add required fields for heavy vehicle schema
+      formPayload.append('vehicle_type', 'truck'); // Default to truck for heavy vehicles
+      formPayload.append('transmission', 'manual'); // Default transmission
+      formPayload.append('fuel_type', 'diesel'); // Default fuel type for heavy vehicles
+      formPayload.append('brand', 'Other'); // Default brand for heavy vehicles
 
-      if (formData.photos && formData.photos.length > 0) {
-        formData.photos.forEach((photo) => {
-          formPayload.append('photos', photo);
-        });
+      // Debug: Log what we're sending
+      console.log('📤 Heavy vehicle form data being sent:');
+      for (let [key, value] of formPayload.entries()) {
+        console.log(`  ${key}: ${value}`);
       }
 
+      if (formData.photos && formData.photos.length > 0) {
+        console.log(`📸 Adding ${formData.photos.length} photos...`);
+        formData.photos.forEach((photo, index) => {
+          formPayload.append('photos', photo);
+          console.log(`  Photo ${index + 1}: ${photo.name} (${photo.size} bytes)`);
+        });
+      } else {
+        console.log('📸 No photos to upload');
+      }
+
+      console.log('📡 Sending heavy vehicle request to server...');
       const response = await axios.post('http://localhost:5000/heavyvehicle/listings', formPayload, {
         headers: {
           'Content-Type': 'multipart/form-data'
@@ -159,8 +193,20 @@ const HeavyVehicleListing = () => {
       setIsSubmitted(true);
 
     } catch (error) {
-      console.error('Error submitting form:', error);
-      alert('There was an error submitting your listing. Please try again.');
+      console.error('Error submitting heavy vehicle form:', error);
+      console.error('Error details:', {
+        message: error.message,
+        status: error.response?.status,
+        statusText: error.response?.statusText,
+        data: error.response?.data
+      });
+      
+      const errorMessage = error.response?.data?.error || 
+                          error.response?.data?.details || 
+                          error.message || 
+                          'There was an error submitting your listing. Please try again.';
+      
+      alert(`Heavy Vehicle Submission Failed: ${errorMessage}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -239,8 +285,22 @@ const HeavyVehicleListing = () => {
     );
   }
 
+  // Show loading while checking auth
+  if (authLoading) {
+    return (
+      <div className="heavy-vehicle-listing" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '50vh' }}>
+        <div>Loading...</div>
+      </div>
+    );
+  }
+
   return (
     <div className="heavy-vehicle-listing">
+      <AuthModal 
+        open={showAuthModal} 
+        onClose={() => setShowAuthModal(false)}
+        registrationType="seller"
+      />
       {/* Progress Bar */}
       <div className="progress-container">
         <div className="progress-bar" style={{ width: `${progress}%` }}></div>

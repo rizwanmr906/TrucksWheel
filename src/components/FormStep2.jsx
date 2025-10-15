@@ -252,7 +252,7 @@ export const Step2 = ({ formData, errors, handleChange }) => {
         )}
       </div>
 
-      <style jsx>{`
+      <style>{`
         .image-previews {
           display: flex;
           flex-wrap: nowrap;

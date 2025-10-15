@@ -20,17 +20,19 @@ export default function Dashboard() {
 
   const fetchPendingListings = async () => {
     try {
+      console.log('📡 Fetching pending listings...');
       const response = await fetch('http://localhost:5000/listings/pending');
       if (response.ok) {
         const data = await response.json();
+        console.log('✅ Received pending listings:', data.length, 'items');
         // Only keep title and seller for light vehicle pending listings as per user request
         const filteredData = data.map(({ id, title, seller }) => ({ id, title, seller }));
         setPendingListings(filteredData);
       } else {
-        console.error('Failed to fetch pending listings');
+        console.error('❌ Failed to fetch pending listings, status:', response.status);
       }
     } catch (error) {
-      console.error('Error fetching pending listings:', error);
+      console.error('❌ Error fetching pending listings:', error);
     } finally {
       setLoading(false);
     }
@@ -38,15 +40,17 @@ export default function Dashboard() {
 
   const fetchHeavyVehiclePendingListings = async () => {
     try {
+      console.log('📡 Fetching heavy vehicle pending listings...');
       const response = await fetch('http://localhost:5000/heavyvehicle/listings/pending');
       if (response.ok) {
         const data = await response.json();
+        console.log('✅ Received heavy vehicle pending listings:', data.length, 'items');
         setHeavyVehiclePendingListings(data);
       } else {
-        console.error('Failed to fetch heavy vehicle pending listings');
+        console.error('❌ Failed to fetch heavy vehicle pending listings, status:', response.status);
       }
     } catch (error) {
-      console.error('Error fetching heavy vehicle pending listings:', error);
+      console.error('❌ Error fetching heavy vehicle pending listings:', error);
     }
   };
 
@@ -168,17 +172,25 @@ export default function Dashboard() {
         <div className="bg-white shadow rounded-lg p-5">
           <h2 className="text-lg font-semibold">Pending Listing Requests</h2>
           <p className="text-2xl font-bold text-red-600">
-            {pendingListings.length}
+            {pendingListings.length + heavyVehiclePendingListings.length}
           </p>
+          <div className="text-sm text-gray-500 mt-1">
+            Light: {pendingListings.length} | Heavy: {heavyVehiclePendingListings.length}
+          </div>
         </div>
       </div>
 
       {/* Listing Approval Section */}
       <div className="bg-white shadow rounded-lg p-5 mb-6">
-        <h2 className="text-lg font-semibold mb-4">Listing Approval Section</h2>
+        <h2 className="text-lg font-semibold mb-4">Light Vehicle Listing Approval</h2>
 
-        {pendingListings.length === 0 ? (
-          <p className="text-gray-500">No pending listings 🎉</p>
+        {loading ? (
+          <p className="text-gray-500">Loading listings...</p>
+        ) : pendingListings.length === 0 ? (
+          <div className="text-center py-8">
+            <p className="text-gray-500 mb-2">No pending light vehicle listings 🎉</p>
+            <p className="text-sm text-gray-400">Listings will appear here when users submit them</p>
+          </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {pendingListings.map((listing) => (
@@ -214,10 +226,15 @@ export default function Dashboard() {
 
       {/* Heavy Vehicle Listing Approval Section */}
       <div className="bg-white shadow rounded-lg p-5 mb-6">
-        <h2 className="text-lg font-semibold mb-4">Heavy Vehicle Listing Approval Section</h2>
+        <h2 className="text-lg font-semibold mb-4">Heavy Vehicle Listing Approval</h2>
 
-        {heavyVehiclePendingListings.length === 0 ? (
-          <p className="text-gray-500">No pending heavy vehicle listings 🎉</p>
+        {loading ? (
+          <p className="text-gray-500">Loading listings...</p>
+        ) : heavyVehiclePendingListings.length === 0 ? (
+          <div className="text-center py-8">
+            <p className="text-gray-500 mb-2">No pending heavy vehicle listings 🎉</p>
+            <p className="text-sm text-gray-400">Listings will appear here when users submit them</p>
+          </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {heavyVehiclePendingListings.map((listing) => (

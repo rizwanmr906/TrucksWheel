@@ -3,24 +3,35 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import SuccessMessage from './SuccessMessage';
 import { Step1, Step2, Step3 } from './FormStep2';
+import AuthModal from './AuthModal';
+import { useAuth } from '../context/AuthContext';
 import './HeavyVehicleListing.css';
 
-const cities = [ ];
+const cities = [
+  'Islamabad', 'Karachi', 'Lahore', 'Rawalpindi', 'Faisalabad', 
+  'Multan', 'Peshawar', 'Quetta', 'Sialkot', 'Gujranwala'
+];
 
-const title = [ ];
+const title = [
+  'Honda Civic', 'Toyota Corolla', 'Suzuki Alto', 'Honda City', 'Toyota Yaris'
+];
 
-const insuranceTypes = [ ];
+const insuranceTypes = [
+  'Comprehensive', 'Third Party', 'None'
+];
 
-const brands = [ ];
+const brands = [
+  'Honda', 'Toyota', 'Suzuki', 'Hyundai', 'KIA', 'Nissan', 'Mitsubishi', 'Other'
+];
 
 const transmission = [
-  'Automatic', 'Manual','semi-automatic'
+  'Manual', 'Automatic', 'Semi-automatic'
 ];
 const fuelType = [
-  'Petrol', 'Diesel', 'Hybrid', 'Electric', 'Other'
+  'Petrol', 'Diesel', 'Hybrid', 'Electric', 'CNG', 'LPG'
 ];
 const types = [
-  'SUV', 'Sedan', 'Crossover', 'Coupe', 'Wagon', 'Other'
+  'Sedan', 'Hatchback', 'SUV', 'Crossover', 'Coupe', 'Convertible', 'Wagon', 'Pickup', 'Van', 'Other'
 ];
 
 const currentYear = new Date().getFullYear();
@@ -28,6 +39,8 @@ const years = Array.from({length: 30}, (_, i) => currentYear - i);
 
 const AddListingPage= () => {
   const navigate = useNavigate();
+  const { isAuthenticated, user, isLoading: authLoading } = useAuth();
+  const [showAuthModal, setShowAuthModal] = useState(false);
   const [formData, setFormData] = useState({
     //Basic Information
     title: '',
@@ -48,6 +61,13 @@ const AddListingPage= () => {
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [formStep, setFormStep] = useState(1);
   const [progress, setProgress] = useState(33);
+
+  // Check authentication status
+  useEffect(() => {
+    if (!authLoading && !isAuthenticated) {
+      setShowAuthModal(true);
+    }
+  }, [isAuthenticated, authLoading]);
 
   const handleChange = (e) => {
     const { name, value, type, files } = e.target;
@@ -113,16 +133,17 @@ const AddListingPage= () => {
         if (!formData.city) newErrors.city = 'Please select a city';
         if (!formData.description) newErrors.description = 'Please enter a description';
         if (!formData.carType) newErrors.carType = 'Please select a car type';
-        if (!formData.brand) newErrors.brand = 'Please select a brand';
+        if (!formData.brand) newErrors.brand = 'Please enter a brand';
         if (!formData.transmission) newErrors.transmission = 'Please select a transmission type';
         if (!formData.fuelType) newErrors.fuelType = 'Please select a fuel type';
         break;
         
       case 2:
-        // Only check for photos in step 2
+        // Photos are required
         if (!formData.photos || formData.photos.length === 0) {
           newErrors.photos = 'Please upload at least one photo';
         }
+        console.log('📸 Step 2 validation - Photos:', formData.photos?.length || 0);
         break;
         
       case 3:
@@ -167,39 +188,135 @@ const AddListingPage= () => {
   
   const handleFormSubmission = async () => {
     setIsSubmitting(true);
+    
+    // Clear any previous errors
+    setErrors({});
 
     try {
+      console.log('🚀 Starting form submission with data:', formData);
+      
+      // First, let's validate that we have all required data
+      const requiredFields = {
+        title: formData.title,
+        year: formData.year,
+        city: formData.city,
+        kilometers: formData.kilometers,
+        transmission: formData.transmission,
+        brand: formData.brand,
+        fuelType: formData.fuelType,
+        carType: formData.carType,
+        price: formData.price
+      };
+      
+      console.log('🔍 Required fields check:', requiredFields);
+      
+      const missingFields = Object.entries(requiredFields)
+        .filter(([key, value]) => !value || value === '')
+        .map(([key]) => key);
+      
+      if (missingFields.length > 0) {
+        const errorMsg = `Missing required fields: ${missingFields.join(', ')}`;
+        console.error('❌ Client-side validation failed:', errorMsg);
+        setErrors({ submit: errorMsg });
+        alert(errorMsg);
+        return;
+      }
+      
       const formDataToSend = new FormData();
-      formDataToSend.append('vehicle_type', 'light');
+      
+      // Map form fields to server expected names
       formDataToSend.append('title', formData.title);
-      formDataToSend.append('description', formData.description);
-      formDataToSend.append('seller', 'Anonymous Seller'); // TODO: Get from user context
+      formDataToSend.append('description', formData.description || 'No description provided');
+      formDataToSend.append('seller', user?.name || 'Anonymous Seller');
+      formDataToSend.append('seller_id', user?.id || 1);
       formDataToSend.append('year', formData.year);
       formDataToSend.append('city', formData.city);
       formDataToSend.append('kilometers', formData.kilometers);
-      formDataToSend.append('transmission', formData.transmission);
+      formDataToSend.append('transmission', formData.transmission.toLowerCase());
       formDataToSend.append('brand', formData.brand);
-      formDataToSend.append('fuel_type', formData.fuelType);
-      formDataToSend.append('car_type', formData.carType);
+      formDataToSend.append('fuel_type', formData.fuelType.toLowerCase());
+      formDataToSend.append('car_type', formData.carType.toLowerCase());
       formDataToSend.append('price', formData.price);
 
-      // Append photos
-      formData.photos.forEach(file => {
-        formDataToSend.append('photos', file);
-      });
+      // Debug: Log what we're sending
+      console.log('📤 Form data being sent:');
+      for (let [key, value] of formDataToSend.entries()) {
+        console.log(`  ${key}: ${value}`);
+      }
 
-      const response = await axios.post('http://localhost:5000/listings', formDataToSend, {
+      // Append photos
+      if (formData.photos && formData.photos.length > 0) {
+        console.log(`📸 Processing ${formData.photos.length} photos...`);
+        formData.photos.forEach((file, index) => {
+          console.log(`  📎 Photo ${index + 1}:`, {
+            name: file.name,
+            size: file.size,
+            type: file.type,
+            lastModified: file.lastModified
+          });
+          
+          // Check if file is valid
+          if (file instanceof File) {
+            formDataToSend.append('photos', file);
+            console.log(`  ✅ Added photo ${index + 1} to form data`);
+          } else {
+            console.error(`  ❌ Invalid file object at index ${index}:`, file);
+          }
+        });
+      } else {
+        console.log('  📸 No photos to upload');
+      }
+
+      console.log('📡 Sending request to server...');
+      
+      const response = await axios({
+        method: 'POST',
+        url: 'http://localhost:5000/listings',
+        data: formDataToSend,
         headers: {
           'Content-Type': 'multipart/form-data'
-        }
+        },
+        timeout: 10000 // 10 second timeout
       });
 
-      console.log('Light vehicle listing submitted:', formData);
+      console.log('✅ Server response:', response.data);
+      console.log('🎉 Light vehicle listing submitted successfully!');
       setIsSubmitted(true);
 
     } catch (error) {
-      console.error('Error submitting form:', error);
-      alert('There was an error submitting your listing. Please try again.');
+      console.error('❌ Error submitting form:', error);
+      
+      let errorMessage = 'There was an error submitting your listing. Please try again.';
+      
+      if (error.response) {
+        // Server responded with error status
+        console.error('📋 Server Error Response:', {
+          status: error.response.status,
+          statusText: error.response.statusText,
+          data: error.response.data
+        });
+        
+        errorMessage = error.response.data?.error || 
+                      error.response.data?.details || 
+                      `Server error (${error.response.status}): ${error.response.statusText}`;
+                      
+      } else if (error.request) {
+        // Request was made but no response received
+        console.error('📋 Network Error - No response received');
+        errorMessage = 'Network error: Could not connect to server. Please check if the server is running.';
+        
+      } else {
+        // Something else happened
+        console.error('📋 Request Setup Error:', error.message);
+        errorMessage = `Request error: ${error.message}`;
+      }
+      
+      console.error('📋 Final error message:', errorMessage);
+      setErrors({ submit: errorMessage });
+      
+      // Show alert for immediate feedback
+      alert(`Submission failed: ${errorMessage}`);
+      
     } finally {
       setIsSubmitting(false);
     }
@@ -269,8 +386,22 @@ const AddListingPage= () => {
     );
   }
 
+  // Show loading while checking auth
+  if (authLoading) {
+    return (
+      <div className="heavy-vehicle-listing" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '50vh' }}>
+        <div>Loading...</div>
+      </div>
+    );
+  }
+
   return (
     <div className="heavy-vehicle-listing">
+      <AuthModal 
+        open={showAuthModal} 
+        onClose={() => setShowAuthModal(false)}
+        registrationType="seller"
+      />
       {/* Progress Bar */}
       <div className="progress-container">
         <div className="progress-bar" style={{ width: `${progress}%` }}></div>
@@ -303,6 +434,17 @@ const AddListingPage= () => {
             {formStep === 2 && 'Vehicle Photos'}
             {formStep === 3 && 'Pricing & Final Details'}
           </h2>
+
+          
+          {/* Show submission error if any */}
+          {errors.submit && (
+            <ErrorAlert 
+              error={errors.submit} 
+              onClose={() => setErrors(prev => ({ ...prev, submit: null }))}
+              className="mb-4"
+            />
+          )}
+          
           <form className="vehicle-form" onSubmit={handleSubmit} noValidate onClick={(e) => e.stopPropagation()}>
             {/* Step 1: Basic Information */}
             {formStep === 1 && (

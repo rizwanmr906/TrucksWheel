@@ -5,6 +5,7 @@ import multer from 'multer';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
+import { register, login, verifyToken, getProfile, authenticateToken } from './auth.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,40 +18,156 @@ app.use(cors());
 app.use(express.json());
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
+// Ensure uploads directory exists
+const uploadsDir = path.join(__dirname, 'uploads');
+if (!fs.existsSync(uploadsDir)) {
+  fs.mkdirSync(uploadsDir, { recursive: true });
+  console.log('📁 Created uploads directory');
+}
+
 // Multer setup for photo uploads
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
-    cb(null, path.join(__dirname, 'uploads'));
+    console.log('📁 Multer destination called for file:', file.originalname);
+    cb(null, uploadsDir);
   },
   filename: function (req, file, cb) {
     const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    cb(null, uniqueSuffix + '-' + file.originalname);
+    const filename = uniqueSuffix + '-' + file.originalname;
+    console.log('📝 Generated filename:', filename);
+    cb(null, filename);
   }
 });
-const upload = multer({ storage: storage });
+
+const upload = multer({ 
+  storage: storage,
+  limits: {
+    fileSize: 10 * 1024 * 1024, // 10MB limit per file
+    files: 10 // Maximum 10 files
+  },
+  fileFilter: function (req, file, cb) {
+    console.log('🔍 File filter check:', file.mimetype);
+    // Accept only image files
+    if (file.mimetype.startsWith('image/')) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only image files are allowed!'), false);
+    }
+  }
+});
+
+// Authentication Routes
+app.post('/auth/register', register);
+app.post('/auth/login', login);
+app.get('/auth/verify', authenticateToken, verifyToken);
+app.get('/auth/profile', authenticateToken, getProfile);
+
+// Upload endpoint for profile pictures and other single images
+app.post('/upload', upload.single('photo'), (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ error: 'No file uploaded' });
+    }
+    
+    // Return full URL with server address
+    const photoUrl = `http://localhost:${PORT}/uploads/${req.file.filename}`;
+    
+    res.json({ 
+      success: true,
+      photoUrl: photoUrl,
+      filename: req.file.filename
+    });
+  } catch (error) {
+    console.error('Upload error:', error);
+    res.status(500).json({ error: 'Upload failed' });
+  }
+});
 
 // API Routes for Listings
 
 // POST /listings - Add new listing to pending
-app.post('/listings', upload.array('photos', 10), async (req, res) => {
-  const { vehicle_type, title, description, seller, year, city, kilometers, transmission, brand, fuel_type, car_type, price } = req.body;
+app.post('/listings', (req, res, next) => {
+  console.log('📥 Received listing submission request');
+  
+  // Handle multer upload with error handling
+  upload.array('photos', 10)(req, res, (err) => {
+    if (err) {
+      console.error('❌ Multer error:', err);
+      if (err instanceof multer.MulterError) {
+        if (err.code === 'LIMIT_FILE_SIZE') {
+          return res.status(400).json({ error: 'File too large. Maximum size is 10MB per file.' });
+        }
+        if (err.code === 'LIMIT_FILE_COUNT') {
+          return res.status(400).json({ error: 'Too many files. Maximum is 10 files.' });
+        }
+        return res.status(400).json({ error: `Upload error: ${err.message}` });
+      }
+      return res.status(400).json({ error: err.message });
+    }
+    
+    // Continue with the actual handler
+    handleListingSubmission(req, res);
+  });
+});
+
+async function handleListingSubmission(req, res) {
+  console.log('📋 Request body:', req.body);
+  console.log('📸 Files received:', req.files?.length || 0);
+  
+  if (req.files && req.files.length > 0) {
+    req.files.forEach((file, index) => {
+      console.log(`  File ${index + 1}: ${file.originalname} (${file.size} bytes) -> ${file.filename}`);
+    });
+  }
+  
+  const { title, description, seller, year, city, kilometers, transmission, brand, fuel_type, car_type, price } = req.body;
   const photos = req.files ? req.files.map(file => `/uploads/${file.filename}`) : [];
+  
+  console.log('🔍 Extracted data:', {
+    title, description, seller, year, city, kilometers, 
+    transmission, brand, fuel_type, car_type, price,
+    photoCount: photos.length
+  });
+  
+  // Validation
+  const missingFields = [];
+  if (!title) missingFields.push('title');
+  if (!seller) missingFields.push('seller');
+  if (!year) missingFields.push('year');
+  if (!city) missingFields.push('city');
+  if (!kilometers) missingFields.push('kilometers');
+  if (!transmission) missingFields.push('transmission');
+  if (!brand) missingFields.push('brand');
+  if (!fuel_type) missingFields.push('fuel_type');
+  if (!car_type) missingFields.push('car_type');
+  if (!price) missingFields.push('price');
+  
+  if (missingFields.length > 0) {
+    console.log('❌ Validation failed - missing fields:', missingFields);
+    return res.status(400).json({ 
+      error: `Missing required fields: ${missingFields.join(', ')}`,
+      missingFields 
+    });
+  }
+
   try {
+    console.log('💾 Attempting to insert into database...');
     const [result] = await pool.execute(
-      'INSERT INTO lightvahical_pending (vehicle_type, title, description, seller, year, city, kilometers, transmission, brand, fuel_type, car_type, photos, price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [vehicle_type, title, description, seller, year, city, kilometers, transmission, brand, fuel_type, car_type, JSON.stringify(photos), price]
+      'INSERT INTO lightvahical_pending (title, description, seller_id, seller_name, year, city, kilometers, transmission, brand, fuel_type, car_type, photos, price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [title, description, req.body.seller_id || 1, seller, year, city, kilometers, transmission, brand, fuel_type, car_type, JSON.stringify(photos), price]
     );
+    console.log('✅ Database insert successful, ID:', result.insertId);
     res.status(201).json({ id: result.insertId, message: 'Listing added to pending' });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: 'Failed to add listing' });
+    console.error('❌ Database error:', error);
+    res.status(500).json({ error: 'Failed to add listing', details: error.message });
   }
-});
+}
 
 // GET /listings/pending - Get all pending listings
 app.get('/listings/pending', async (req, res) => {
   try {
-    const [rows] = await pool.execute('SELECT * FROM lightvahical_pending ORDER BY created_at DESC');
+    const [rows] = await pool.execute('SELECT id, title, seller_name as seller, year, city, price, created_at FROM lightvahical_pending ORDER BY created_at DESC');
     res.json(rows);
   } catch (error) {
     console.error(error);
@@ -61,7 +178,7 @@ app.get('/listings/pending', async (req, res) => {
 // GET /heavyvehicle/listings/pending - Get all pending heavy vehicle listings (title and seller only)
 app.get('/heavyvehicle/listings/pending', async (req, res) => {
   try {
-    const [rows] = await pool.execute('SELECT id, title, seller FROM heavyvahical_pending ORDER BY created_at DESC');
+    const [rows] = await pool.execute('SELECT id, title, seller_name as seller FROM heavyvahical_pending ORDER BY created_at DESC');
     res.json(rows);
   } catch (error) {
     console.error(error);
@@ -83,9 +200,9 @@ app.post('/heavyvehicle/listings/:id/approve', async (req, res) => {
     // Insert into heavyvahical_approved
     await pool.execute(
       `INSERT INTO heavyvahical_approved 
-      (title, year, city, kilometers, description, photos, price, seller) 
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [listing.title, listing.year, listing.city, listing.kilometers, listing.description, listing.photos, listing.price, listing.seller]
+      (title, year, city, kilometers, description, transmission, brand, fuel_type, vehicle_type, photos, price, seller_id, seller_name) 
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [listing.title, listing.year, listing.city, listing.kilometers, listing.description, listing.transmission, listing.brand, listing.fuel_type, listing.vehicle_type, listing.photos, listing.price, listing.seller_id || 1, listing.seller_name || listing.seller]
     );
 
     // Delete from heavyvahical_pending
@@ -112,9 +229,9 @@ app.post('/heavyvehicle/listings/:id/reject', async (req, res) => {
     // Insert into heavyvahical_rejected
     await pool.execute(
       `INSERT INTO heavyvahical_rejected 
-      (title, year, city, kilometers, description, photos, price, seller) 
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [listing.title, listing.year, listing.city, listing.kilometers, listing.description, listing.photos, listing.price, listing.seller]
+      (title, year, city, kilometers, description, transmission, brand, fuel_type, vehicle_type, photos, price, seller_id, seller_name) 
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [listing.title, listing.year, listing.city, listing.kilometers, listing.description, listing.transmission, listing.brand, listing.fuel_type, listing.vehicle_type, listing.photos, listing.price, listing.seller_id || 1, listing.seller_name || listing.seller]
     );
 
     // Delete from heavyvahical_pending
@@ -140,8 +257,8 @@ app.post('/listings/:id/approve', async (req, res) => {
 
   // Insert into approved_listings
   await pool.execute(
-    'INSERT INTO lightvahical_approved (vehicle_type, title, description, seller, year, city, kilometers, transmission, brand, fuel_type, car_type, photos, price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [listing.vehicle_type, listing.title, listing.description, listing.seller, listing.year, listing.city, listing.kilometers, listing.transmission, listing.brand, listing.fuel_type, listing.car_type, listing.photos, listing.price]
+    'INSERT INTO lightvahical_approved (title, description, seller_id, seller_name, year, city, kilometers, transmission, brand, fuel_type, car_type, photos, price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [listing.title, listing.description, listing.seller_id || 1, listing.seller_name || listing.seller, listing.year, listing.city, listing.kilometers, listing.transmission, listing.brand, listing.fuel_type, listing.car_type, listing.photos, listing.price]
   );
 
   // Delete from pending
@@ -167,8 +284,8 @@ app.post('/listings/:id/reject', async (req, res) => {
 
   // Insert into rejected_listings
   await pool.execute(
-    'INSERT INTO lightvahical_rejected (vehicle_type, title, description, seller, year, city, kilometers, transmission, brand, fuel_type, car_type, photos, price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [listing.vehicle_type, listing.title, listing.description, listing.seller, listing.year, listing.city, listing.kilometers, listing.transmission, listing.brand, listing.fuel_type, listing.car_type, listing.photos, listing.price]
+    'INSERT INTO lightvahical_rejected (title, description, seller_id, seller_name, year, city, kilometers, transmission, brand, fuel_type, car_type, photos, price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [listing.title, listing.description, listing.seller_id || 1, listing.seller_name || listing.seller, listing.year, listing.city, listing.kilometers, listing.transmission, listing.brand, listing.fuel_type, listing.car_type, listing.photos, listing.price]
   );
 
   // Delete from pending
@@ -184,20 +301,25 @@ app.post('/listings/:id/reject', async (req, res) => {
 // POST /heavyvehicle/listings - Add new heavy vehicle listing to heavyvahical_pending
 app.post('/heavyvehicle/listings', upload.array('photos', 10), async (req, res) => {
   try {
-    const { title, year, city, kilometers, description, price, seller } = req.body;
+    const { title, year, city, kilometers, description, price, seller, transmission, brand, fuel_type, vehicle_type } = req.body;
     const photos = req.files ? req.files.map(file => `/uploads/${file.filename}`) : [];
+
+    // Validation
+    if (!title || !year || !city || !kilometers || !price || !seller || !vehicle_type) {
+      return res.status(400).json({ error: 'All required fields must be provided' });
+    }
 
     const [result] = await pool.execute(
       `INSERT INTO heavyvahical_pending 
-      (title, year, city, kilometers, description, photos, price, seller) 
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [title, year, city, kilometers, description, JSON.stringify(photos), price, seller]
+      (title, year, city, kilometers, description, transmission, brand, fuel_type, vehicle_type, photos, price, seller_id, seller_name) 
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [title, year, city, kilometers, description, transmission || 'manual', brand, fuel_type || 'diesel', vehicle_type, JSON.stringify(photos), price, req.body.seller_id || 1, seller]
     );
 
     res.status(201).json({ id: result.insertId, message: 'Heavy vehicle listing added to pending' });
   } catch (error) {
     console.error('Error adding heavy vehicle listing:', error);
-    res.status(500).json({ error: 'Failed to add heavy vehicle listing' });
+    res.status(500).json({ error: 'Failed to add heavy vehicle listing', details: error.message });
   }
 });
 
@@ -214,9 +336,10 @@ app.get('/listings/approved', async (req, res) => {
   }
 });
 
-// Run migrations on startup
-(async () => {
+// Run migrations and start server
+async function startServer() {
   try {
+    // Run migrations first
     const migrationPath = path.join(__dirname, 'migrations', 'create_listings_tables.sql');
     const migrationSQL = fs.readFileSync(migrationPath, 'utf8');
     // Split SQL into individual statements
@@ -227,12 +350,16 @@ app.get('/listings/approved', async (req, res) => {
       }
     }
     console.log('Migrations executed successfully');
+    
+    // Start server after migrations complete
+    app.listen(PORT, () => {
+      console.log(`Server running on port ${PORT}`);
+    });
+    
   } catch (error) {
-    console.error('Error running migrations:', error);
+    console.error('Error starting server:', error);
+    process.exit(1);
   }
-})();
+}
 
-// Start server
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-});
+startServer();

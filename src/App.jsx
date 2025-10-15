@@ -2,6 +2,7 @@ import React from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
 import './App.css';
 import { FormProvider } from './context/FormContext';
+import { AuthProvider } from './context/AuthContext';
 import Navbar, { NavSpacer } from './components/Navbar';
 import ProtectedRoute from './components/ProtectedRoute';
 import AdminProtectedRoute from './components/AdminProtectedRoute';
@@ -34,13 +35,14 @@ export default function App() {
   }
 
   return (
-    <FormProvider>
-      <Router>
-        <div className="App">
-          <ScrollToTopOnNavigate />
-          <Navbar />
-          <NavSpacer />
-          <Routes>
+    <AuthProvider>
+      <FormProvider>
+        <Router>
+          <div className="App">
+            <ScrollToTopOnNavigate />
+            <Navbar />
+            <NavSpacer />
+            <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/about" element={<AboutUs />} />
             <Route path="/listing" element={<Listings />} />
@@ -72,6 +74,7 @@ export default function App() {
           <Footer />
         </div>
       </Router>
-    </FormProvider>
+      </FormProvider>
+    </AuthProvider>
   );
 }

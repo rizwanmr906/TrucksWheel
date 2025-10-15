@@ -223,7 +223,7 @@ function ListingButtonSection() {
         </ModalPortal>
       )}
 
-      <style jsx>{`
+      <style>{`
         .hero-section {
           min-height: 100vh;
           background-color: rgb(255, 252, 242);

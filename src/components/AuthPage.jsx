@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 
 export default function AuthPage() {
   const [mode, setMode] = useState('signin');
@@ -12,7 +13,25 @@ export default function AuthPage() {
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [profilePic, setProfilePic] = useState(null);
   const [profilePicPreview, setProfilePicPreview] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [successMessage, setSuccessMessage] = useState('');
   const fileInputRef = useRef(null);
+  
+  const { login, register, isAuthenticated } = useAuth();
+
+  // Function to clear all form fields
+  const clearForm = () => {
+    setName('');
+    setEmail('');
+    setPhone('');
+    setPassword('');
+    setConfirmPassword('');
+    setAcceptTerms(false);
+    setProfilePic(null);
+    setProfilePicPreview('');
+    setError('');
+  };
 
   const handleProfilePicChange = (e) => {
     // Preview profile picture without actually saving it
@@ -33,20 +52,87 @@ export default function AuthPage() {
   const from = location.state?.from?.pathname || '/';
   const redirectUrl = searchParams.get('redirect') || from;
 
-  const handleSubmit = (e) => {
-    e?.preventDefault?.();
-    
-    // In a real app, you would validate the form and send the data to your authentication service
-    // For demo purposes, we'll simulate a successful login
-    
-    // Import the setAuth function
-    import('./ProtectedRoute').then(({ setAuth }) => {
-      // Set authentication status
-      setAuth(true);
-      
-      // Navigate to the target URL
+  // Redirect if already authenticated
+  useEffect(() => {
+    if (isAuthenticated) {
       navigate(redirectUrl);
-    });
+    }
+  }, [isAuthenticated, navigate, redirectUrl]);
+
+  const handleSubmit = async (e) => {
+    e?.preventDefault?.();
+    setError('');
+    setSuccessMessage('');
+    setIsLoading(true);
+
+    try {
+      if (mode === 'signin') {
+        // Handle login
+        if (!email || !password) {
+          setError('Please fill in all fields');
+          setIsLoading(false);
+          return;
+        }
+
+        const result = await login(email, password);
+        if (result.success) {
+          clearForm();
+          setSuccessMessage('Successfully signed in! Redirecting...');
+          setTimeout(() => {
+            navigate(redirectUrl);
+          }, 1500);
+        } else {
+          setError(result.error);
+        }
+      } else {
+        // Handle registration
+        if (!email || !password || !name) {
+          setError('Please fill in all required fields');
+          setIsLoading(false);
+          return;
+        }
+
+        if (password !== confirmPassword) {
+          setError('Passwords do not match');
+          setIsLoading(false);
+          return;
+        }
+
+        if (!acceptTerms) {
+          setError('Please accept the terms and conditions');
+          setIsLoading(false);
+          return;
+        }
+
+        // Determine registration type based on current page
+        // Default to 'buyer' for Profile section, 'seller' for Add Listing sections
+        const registrationType = location.pathname.includes('add-listing') || 
+                                location.pathname.includes('heavy-vehicles') ? 'seller' : 'buyer';
+
+        const userData = {
+          email,
+          password,
+          name,
+          phone,
+          profile_picture: profilePicPreview
+        };
+
+        const result = await register(userData, registrationType);
+        if (result.success) {
+          clearForm();
+          setSuccessMessage('Account created successfully! Redirecting...');
+          setTimeout(() => {
+            navigate(redirectUrl);
+          }, 2000);
+        } else {
+          setError(result.error);
+        }
+      }
+    } catch (err) {
+      setError('An unexpected error occurred');
+    } finally {
+      setIsLoading(false);
+    }
   };
   
   const triggerFileInput = () => {
@@ -74,10 +160,46 @@ export default function AuthPage() {
         <>
           <h1 style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: '0.25rem' }}>Welcome</h1>
           <p style={{ color: '#64748b', marginBottom: '0.5rem', fontSize: '0.9rem' }}>Sign in to your account or create a new one.</p>
+          
+          {error && (
+            <div style={{
+              background: '#fee2e2',
+              border: '1px solid #fecaca',
+              color: '#dc2626',
+              padding: '12px',
+              borderRadius: '8px',
+              marginBottom: '1rem',
+              fontSize: '0.9rem'
+            }}>
+              {error}
+            </div>
+          )}
+
+          {successMessage && (
+            <div style={{
+              background: '#d1fae5',
+              border: '1px solid #a7f3d0',
+              color: '#065f46',
+              padding: '12px',
+              borderRadius: '8px',
+              marginBottom: '1rem',
+              fontSize: '0.9rem',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px'
+            }}>
+              <span style={{ fontSize: '1.2rem' }}>✓</span>
+              {successMessage}
+            </div>
+          )}
 
           <div style={{ display: 'flex', gap: 6, marginBottom: '0.5rem' }}>
             <button
-              onClick={() => setMode('signin')}
+              onClick={() => {
+                setMode('signin');
+                clearForm();
+                setSuccessMessage('');
+              }}
               style={{
                 padding: '8px 12px',
                 borderRadius: 8,
@@ -90,7 +212,11 @@ export default function AuthPage() {
               Sign In
             </button>
             <button
-              onClick={() => setMode('signup')}
+              onClick={() => {
+                setMode('signup');
+                clearForm();
+                setSuccessMessage('');
+              }}
               style={{
                 padding: '8px 12px',
                 borderRadius: 8,
@@ -117,6 +243,53 @@ export default function AuthPage() {
           }}>
             {mode === 'signup' ? (
               <>
+                {/* Profile Picture at Top - Centered */}
+                <div className="field" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, paddingTop: '10px' }}>
+                  <div 
+                    onClick={triggerFileInput}
+                    style={{
+                      width: '100px',
+                      height: '100px',
+                      borderRadius: '50%',
+                      backgroundColor: '#f1f5f9',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                      overflow: 'hidden',
+                      border: '3px dashed #cbd5e1',
+                      transition: 'all 0.3s ease',
+                    }}
+                    onMouseEnter={(e) => e.currentTarget.style.borderColor = '#2563eb'}
+                    onMouseLeave={(e) => e.currentTarget.style.borderColor = '#cbd5e1'}
+                  >
+                    {profilePicPreview ? (
+                      <img 
+                        src={profilePicPreview} 
+                        alt="Profile preview" 
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }} 
+                      />
+                    ) : (
+                      <div style={{ textAlign: 'center', padding: '10px' }}>
+                        <div style={{ fontSize: '24px', marginBottom: '4px' }}>📷</div>
+                        <span style={{ color: '#64748b', fontSize: '11px' }}>
+                          Click to upload
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    onChange={handleProfilePicChange}
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                  />
+                  <span style={{ color: '#64748b', fontSize: '13px', textAlign: 'center' }}>
+                    {profilePic ? profilePic.name : 'Upload profile picture (optional)'}
+                  </span>
+                </div>
+
                 {/* Row 1: Email (full width) */}
                 <div className="field" style={{ display: 'grid', gap: 6 }}>
                   <label htmlFor="email" style={{ fontWeight: 700 }}>E-mail</label>
@@ -147,70 +320,26 @@ export default function AuthPage() {
                   </div>
                 </div>
 
-                {/* Row 4: Profile Picture Upload */}
-                <div className="field" style={{ display: 'grid', gap: 6 }}>
-                  <label style={{ fontWeight: 700 }}>Profile Picture</label>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                    <div 
-                      onClick={triggerFileInput}
-                      style={{
-                        width: '80px',
-                        height: '80px',
-                        borderRadius: '50%',
-                        backgroundColor: '#f1f5f9',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        cursor: 'pointer',
-                        overflow: 'hidden',
-                        border: '2px dashed #cbd5e1',
-                      }}
-                    >
-                      {profilePicPreview ? (
-                        <img 
-                          src={profilePicPreview} 
-                          alt="Profile preview" 
-                          style={{ width: '100%', height: '100%', objectFit: 'cover' }} 
-                        />
-                      ) : (
-                        <span style={{ color: '#64748b', fontSize: '12px', textAlign: 'center' }}>
-                          Click to upload
-                        </span>
-                      )}
-                    </div>
-                    <input
-                      type="file"
-                      ref={fileInputRef}
-                      onChange={handleProfilePicChange}
-                      accept="image/*"
-                      style={{ display: 'none' }}
-                    />
-                    <span style={{ color: '#64748b', fontSize: '14px' }}>
-                      {profilePic ? profilePic.name : 'Upload a profile picture (optional)'}
-                    </span>
-                  </div>
+                {/* Row 4: Terms & Conditions - Moved from bottom */}
+                <div style={{ display: 'flex', justifyContent: 'center', paddingTop: '4px' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#334155', fontSize: '14px' }}>
+                    <input type="checkbox" checked={acceptTerms} onChange={(e) => setAcceptTerms(e.target.checked)} />
+                    <span>I agree to the <a href="#" style={{ color: '#2563eb', textDecoration: 'none' }}>Terms & Conditions</a></span>
+                  </label>
                 </div>
 
-                {/* Row 5: Create Account (left) | Terms (right) */}
-                <div className="grid-2" style={{ alignItems: 'center' }}>
-                  <div>
-                    <button type="submit" style={{
-                      padding: '12px 16px',
-                      borderRadius: 10,
-                      border: '1px solid #2563eb',
-                      background: '#2563eb',
-                      color: 'white',
-                      fontWeight: 800,
-                      cursor: 'pointer',
-                      width: '100%'
-                    }}>Create Account</button>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#334155' }}>
-                      <input type="checkbox" checked={acceptTerms} onChange={(e) => setAcceptTerms(e.target.checked)} />
-                      <span>I agree to the <a href="#" style={{ color: '#2563eb', textDecoration: 'none' }}>Terms & Conditions</a></span>
-                    </label>
-                  </div>
+                {/* Row 5: Create Account Button - Full Width */}
+                <div>
+                  <button type="submit" disabled={isLoading} style={{
+                    padding: '12px 16px',
+                    borderRadius: 10,
+                    border: '1px solid #2563eb',
+                    background: isLoading ? '#94a3b8' : '#2563eb',
+                    color: 'white',
+                    fontWeight: 800,
+                    cursor: isLoading ? 'not-allowed' : 'pointer',
+                    width: '100%'
+                  }}>{isLoading ? 'Creating Account...' : 'Create Account'}</button>
                 </div>
               </>
             ) : (
@@ -236,16 +365,16 @@ export default function AuthPage() {
                     Forgot password?
                   </a>
                 </div>
-                <button type="submit" style={{
+                <button type="submit" disabled={isLoading} style={{
                   padding: '12px 16px',
                   borderRadius: 10,
                   border: '1px solid #2563eb',
-                  background: '#2563eb',
+                  background: isLoading ? '#94a3b8' : '#2563eb',
                   color: 'white',
                   fontWeight: 800,
-                  cursor: 'pointer',
+                  cursor: isLoading ? 'not-allowed' : 'pointer',
                   width: '100%'
-                }}>Sign In</button>
+                }}>{isLoading ? 'Signing In...' : 'Sign In'}</button>
               </>
             )}
           </form>
